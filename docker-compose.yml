@@ -1,0 +1,18 @@
+services:
+  subtitle-feature-review:
+    build: .
+    image: gsb-subtitle-feature-review:latest
+    container_name: gsb-subtitle-feature-review
+    ports:
+      # Host port can be overridden with APP_PORT, e.g. APP_PORT=8080 docker compose up
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      - PORT=8000
+      - HOST=0.0.0.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5); sys.exit(0 if r.status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 3s

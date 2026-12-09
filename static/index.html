@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>字幕切句特征复查台 · 六列录音特征导数排序</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">
+      <svg width="38" height="38" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="logoG" x1="2" y1="3" x2="22" y2="21" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#5b8cff"/><stop offset="1" stop-color="#7c5cff"/>
+          </linearGradient>
+        </defs>
+        <rect x="2" y="4" width="20" height="16" rx="3.5" fill="url(#logoG)"/>
+        <g fill="#0b1020">
+          <rect x="4.6" y="6.6" width="2.4" height="2.4" rx="0.6"/>
+          <rect x="10.8" y="6.6" width="2.4" height="2.4" rx="0.6"/>
+          <rect x="17" y="6.6" width="2.4" height="2.4" rx="0.6"/>
+          <rect x="4.6" y="15" width="2.4" height="2.4" rx="0.6"/>
+          <rect x="10.8" y="15" width="2.4" height="2.4" rx="0.6"/>
+          <rect x="17" y="15" width="2.4" height="2.4" rx="0.6"/>
+        </g>
+        <rect x="8.6" y="10.2" width="6.8" height="3.6" rx="1.1" fill="#ffffff" fill-opacity="0.92"/>
+      </svg>
+    </span>
+    <div>
+      <h1>字幕切句特征复查台</h1>
+      <p class="subtitle">载入六列录音特征 · 分组填写标注帧号（切句=1，非切句=0）· 模型评分与 MSE 导数 Top 10</p>
+    </div>
+  </div>
+  <div class="topbar-meta">
+    <span class="pill" id="health-pill">连接中…</span>
+  </div>
+</header>
+
+<main class="layout">
+
+  <!-- ============ 步骤 1：载入特征 ============ -->
+  <section class="card" id="step-load">
+    <h2><span class="step-no">1</span>载入六列录音特征</h2>
+    <p class="hint">
+      特征文件为每行一帧、恰好 <b>6 列</b>数值：
+      <code>theme, pitch, energy, silence, smile, partial</code>（CSV / TSV / TXT，可带表头）。
+      帧号即行号，从 <b>0</b> 开始，沿用原录音帧号与模型上下文。
+    </p>
+
+    <div class="load-row">
+      <label class="btn btn-primary" for="file-input">选择特征文件</label>
+      <input type="file" id="file-input" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden>
+      <button class="btn" id="load-file-btn" type="button">载入所选文件</button>
+      <button class="btn" id="builtin-btn" type="button">载入内置示范录音（720 帧）</button>
+      <a class="btn btn-link" id="sample-csv-link" href="/api/sample.csv?n=720" download>下载示范 CSV</a>
+    </div>
+
+    <details class="paste-box">
+      <summary>或直接粘贴六列特征文本</summary>
+      <textarea id="paste-text" rows="4" placeholder="theme,pitch,energy,silence,smile,partial&#10;-0.12,0.41,0.55,0.02,0.60,0.20&#10;..."></textarea>
+      <div class="load-row">
+        <button class="btn" id="parse-paste-btn" type="button">解析粘贴内容</button>
+      </div>
+    </details>
+
+    <div id="feature-status" class="feature-status" data-state="empty">
+      尚未载入特征。
+    </div>
+    <div class="preview-wrap" id="preview-wrap" hidden>
+      <table class="mini-table" id="feature-preview"></table>
+    </div>
+  </section>
+
+  <!-- ============ 步骤 2：分组标注 ============ -->
+  <section class="card" id="step-annotate">
+    <h2><span class="step-no">2</span>分组填写标注帧号</h2>
+    <p class="hint">
+      同一帧只能属于一组；可用逗号、空格、换行、中文逗号分隔，也支持 <code>12-15</code> 范围。
+      重复或越界标注会被拒绝并指出帧号，<b>页面保留上一次成功结果</b>。
+    </p>
+
+    <div class="groups">
+      <div class="group group-cut">
+        <label for="cut-input" class="group-label">
+          切句帧 <span class="tag tag-one">标签 = 1</span>
+          <span class="group-count" id="cut-count">0 帧</span>
+        </label>
+        <textarea id="cut-input" rows="6" spellcheck="false"
+          placeholder="例如：52, 112, 172, 232, 292"></textarea>
+      </div>
+      <div class="group group-noncut">
+        <label for="noncut-input" class="group-label">
+          非切句帧 <span class="tag tag-zero">标签 = 0</span>
+          <span class="group-count" id="noncut-count">0 帧</span>
+        </label>
+        <textarea id="noncut-input" rows="6" spellcheck="false"
+          placeholder="例如：10, 30, 70, 90, 130"></textarea>
+      </div>
+    </div>
+
+    <div class="load-row actions">
+      <button class="btn btn-primary btn-large" id="submit-btn" type="button">
+        整批提交：评分并计算导数
+      </button>
+      <button class="btn" id="shuffle-btn" type="button" title="打乱两组内帧号顺序后重新分组提交，用于核对名单与顺序一致性">
+        打乱顺序后重新分组提交
+      </button>
+      <span class="submit-note" id="submit-note"></span>
+    </div>
+
+    <div id="error-banner" class="error-banner" role="alert" hidden>
+      <div class="error-title">
+        <svg class="inline-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 3.2 22.2 20.5H1.8L12 3.2Z" fill="#ff5d5d"/>
+          <path d="M12 9.8v4.6" stroke="#2a0808" stroke-width="2.1" stroke-linecap="round"/>
+          <circle cx="12" cy="17.1" r="1.25" fill="#2a0808"/>
+        </svg>
+        <span>提交被拒绝（上次成功结果保留）</span>
+      </div>
+      <div id="error-message" class="error-message"></div>
+      <div id="error-frames" class="error-frames"></div>
+    </div>
+
+    <div id="ok-banner" class="ok-banner" hidden></div>
+  </section>
+
+  <!-- ============ 步骤 3：结果 ============ -->
+  <section class="card results" id="step-results">
+    <h2><span class="step-no">3</span>复查优先级：MSE 对原始特征值的导数 Top 10</h2>
+
+    <div class="stats">
+      <div class="stat stat-highlight">
+        <div class="stat-label">第一层实际计算帧数</div>
+        <div class="stat-value" id="stat-l1">—</div>
+        <div class="stat-sub" id="stat-l1-sub">仅计算标注评分所需的层 1 行</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">标注帧数（MSE 样本数）</div>
+        <div class="stat-value" id="stat-ann">—</div>
+        <div class="stat-sub" id="stat-label-mix">切句 0 / 非切句 0</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">标注 MSE</div>
+        <div class="stat-value" id="stat-mse">—</div>
+        <div class="stat-sub">mean((score − label)²)</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">第二层计算帧数</div>
+        <div class="stat-value" id="stat-l2">—</div>
+        <div class="stat-sub" id="stat-grad-n">非零导数坐标 —</div>
+      </div>
+    </div>
+
+    <div class="consistency" id="consistency-box" hidden>
+      <span id="consistency-text"></span>
+    </div>
+
+    <div class="table-wrap">
+      <table class="data-table" id="top-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>帧号 <small>frame</small></th>
+            <th>列号 <small>column</small></th>
+            <th>特征列</th>
+            <th class="num">带符号导数 ∂MSE/∂g</th>
+            <th class="num">|导数|</th>
+            <th>相对幅度</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="placeholder-row"><td colspan="7">提交标注后，这里按 |导数| 降序列出最大的 10 个非零项；同幅度按帧号、列号排序。</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <details class="ann-details" id="ann-details" hidden>
+      <summary>查看全部标注帧的模型评分（<span id="ann-details-count">0</span> 帧）</summary>
+      <div class="table-wrap">
+        <table class="data-table" id="ann-table">
+          <thead>
+            <tr><th>帧号</th><th>分组</th><th>标签 y</th><th class="num">模型评分 s=f(u)</th><th class="num">残差 s−y</th><th>≥阈值候选</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </details>
+
+    <p class="last-success" id="last-success">尚无成功结果。</p>
+  </section>
+
+  <section class="card explain">
+    <h2>计算口径与不变量</h2>
+    <ul>
+      <li>模型与权重直接使用仓库中的 <code>model.py</code>（两层因果居中卷积：层 1 核 7/8 通道，2× 下采样，层 2 核 5/8→1，评分 <code>s(f)=u[f//2]</code>）。</li>
+      <li>导数为解析反向传播：<code>MSE=(1/m)Σ(s_f−y_f)²</code> 对每个原始特征值 <code>g[帧][列]</code> 求导；上下文外的坐标导数严格为 0，不进入榜单。</li>
+      <li>层 1 只计算所有标注评分实际依赖的偶数层 1 行（每个评分最多 5 行），因此在两个相距较远的标注区之间插入偶数个未标注帧、且各标注上下文不变时，<b>第一层计算帧数不会增加</b>。</li>
+      <li>无论整批提交还是打乱帧号顺序后重新分组，服务端都按帧号规范化后计算，榜单名单、顺序与导数完全一致（两次导数绝对差为 0，要求容差 1e-6）。</li>
+      <li>启动方式：<code>docker compose up --build</code> 后访问 <code>http://localhost:8000</code>；本地裸跑：<code>python3 server.py</code>。</li>
+    </ul>
+  </section>
+</main>
+
+<footer class="footer">
+  字幕训练员特征复查工作台 · 纯 Python 标准库服务 + 静态页面 · Docker Compose 可启动
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
